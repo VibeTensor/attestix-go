@@ -16,7 +16,6 @@ type vectorSet struct {
 	AttestixVersion string   `json:"attestix_version"`
 	IssuerDID       string   `json:"issuer_did"`
 	IssuerPubkeyHex string   `json:"issuer_pubkey_raw_hex"`
-	IssuerSeedHex   string   `json:"issuer_seed_hex"`
 	Spec            string   `json:"spec"`
 	Version         string   `json:"version"`
 	VectorCount     int      `json:"vector_count"`

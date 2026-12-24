@@ -82,8 +82,8 @@ Always handle the returned error before using the result. `Verify()` requires
 | API | Checks performed |
 |---|---|
 | `VerifyToken(token, pub)` | Compact JWT parsing, `alg=EdDSA`, and signature against the caller's key; returns claims. No expiry or ancestry check. |
-| `VerifyDelegationChain(child, parent, childAtt, parentAtt, pub)` | Both signatures and child-capability subset. Non-nil capability arguments override token claims. No expiry or recursive ancestry check. |
-| `VerifyChainFull(token, pub, now)` | Signatures through `prf`, nonzero `exp` expiry, repeated-`jti` cycle detection, and attenuation at each ancestor. |
+| `VerifyDelegationChain(child, parent, childAtt, parentAtt, pub)` | Both signatures, child-capability subset, the parent's presence in the child's `prf`, and `delegator` = parent `aud` at every link. A broken link is returned as an error. Non-nil capability arguments override token claims. No expiry check. |
+| `VerifyChainFull(token, pub, now)` | Signatures through `prf`, nonzero `exp` expiry, repeated-`jti` cycle detection, attenuation, and `delegator` = parent `aud` at each ancestor. |
 
 Delegation APIs require a trusted 32-byte Ed25519 key supplied by the caller.
 `VerifyChainFull` does not enforce `nbf`, `iat`, audience policy, or live

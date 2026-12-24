@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.3] - Unreleased
+
+### Verification
+
+- Delegation chains: reject a child whose `delegator` is not the audience of its
+  parent, at every link of the proof chain.
+- Delegation chains: reject a parent token that is not in the child's `prf`.
+- Both cases are returned as errors. `DelegationClaims` gains `Delegator`.
+
 ## [0.4.2] - 2026-10-12
 
 Includes the verification fixes merged after v0.4.1.
