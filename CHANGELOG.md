@@ -11,7 +11,8 @@
 - Tokens: accept a fractional `exp`, `iat` or `nbf`, treat an `exp` of zero as
   expired, and match claim names exactly. A key of the wrong length is an error
   instead of a panic.
-- Tokens and credentials: reject JSON that repeats a key.
+- Tokens and credentials: reject JSON that repeats a key or nests more than 127
+  levels deep.
 
 ## [0.4.2] - 2026-10-12
 

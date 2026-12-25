@@ -78,8 +78,7 @@ func decodeOrdered(raw []byte) (map[string]interface{}, error) {
 	if err := dec.Decode(&trailing); err != io.EOF {
 		return nil, fmt.Errorf("attestix: trailing JSON content")
 	}
-	// After Decode, which limits the nesting depth.
-	if err := rejectRepeatedKeys(json.NewDecoder(strings.NewReader(string(raw)))); err != nil {
+	if err := rejectRepeatedKeys(json.NewDecoder(strings.NewReader(string(raw))), 1); err != nil {
 		return nil, err
 	}
 	m, ok := v.(map[string]interface{})
@@ -89,9 +88,12 @@ func decodeOrdered(raw []byte) (map[string]interface{}, error) {
 	return m, nil
 }
 
+// maxDepth is the nesting that every Attestix SDK reads in a token.
+const maxDepth = 127
+
 // rejectRepeatedKeys reads one JSON value and fails when an object repeats a
-// key: parsers disagree on which one wins.
-func rejectRepeatedKeys(dec *json.Decoder) error {
+// key: parsers disagree on which one wins. It also fails below maxDepth.
+func rejectRepeatedKeys(dec *json.Decoder, depth int) error {
 	dec.UseNumber()
 	tok, err := dec.Token()
 	if err != nil {
@@ -100,6 +102,9 @@ func rejectRepeatedKeys(dec *json.Decoder) error {
 	delim, ok := tok.(json.Delim)
 	if !ok {
 		return nil
+	}
+	if depth > maxDepth {
+		return fmt.Errorf("attestix: JSON nested more than %d levels deep", maxDepth)
 	}
 	seen := map[string]bool{}
 	for dec.More() {
@@ -114,7 +119,7 @@ func rejectRepeatedKeys(dec *json.Decoder) error {
 			}
 			seen[name] = true
 		}
-		if err := rejectRepeatedKeys(dec); err != nil {
+		if err := rejectRepeatedKeys(dec, depth+1); err != nil {
 			return err
 		}
 	}
