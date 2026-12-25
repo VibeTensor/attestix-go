@@ -6,17 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
 )
-
-// jwtHeader is the decoded JOSE header of a UCAN delegation JWT.
-type jwtHeader struct {
-	Alg string `json:"alg"`
-	Typ string `json:"typ"`
-	Ucv string `json:"ucv"`
-}
 
 // DelegationClaims are the UCAN payload claims relevant to verification.
 type DelegationClaims struct {
@@ -32,6 +26,54 @@ type DelegationClaims struct {
 	// Delegator is the agent that granted this token. In a child token it must
 	// be the parent's Aud.
 	Delegator string `json:"delegator"`
+
+	hasExp bool
+}
+
+// parseClaims reads a token payload. Claim names are matched exactly, and a
+// claim of the wrong type is an error. Fractions of a second are dropped.
+func parseClaims(raw []byte) (DelegationClaims, error) {
+	var c DelegationClaims
+	doc, err := decodeOrdered(raw)
+	if err != nil {
+		return c, err
+	}
+	for name, dst := range map[string]*string{"iss": &c.Iss, "aud": &c.Aud, "sub": &c.Sub, "jti": &c.Jti, "delegator": &c.Delegator} {
+		if v, present := doc[name]; present {
+			s, ok := v.(string)
+			if !ok {
+				return c, fmt.Errorf("%s is not a string", name)
+			}
+			*dst = s
+		}
+	}
+	for name, dst := range map[string]*int64{"iat": &c.Iat, "exp": &c.Exp, "nbf": &c.Nbf} {
+		if v, present := doc[name]; present {
+			n, _ := v.(json.Number)
+			f, err := n.Float64()
+			if err != nil {
+				return c, fmt.Errorf("%s is not a number", name)
+			}
+			*dst = int64(math.Max(-1<<62, math.Min(1<<62, f)))
+		}
+	}
+	_, c.hasExp = doc["exp"]
+	for name, dst := range map[string]*[]string{"att": &c.Att, "prf": &c.Prf} {
+		if v, present := doc[name]; present {
+			list, ok := v.([]interface{})
+			if !ok {
+				return c, fmt.Errorf("%s is not a list", name)
+			}
+			for _, item := range list {
+				s, ok := item.(string)
+				if !ok {
+					return c, fmt.Errorf("%s holds a value that is not a string", name)
+				}
+				*dst = append(*dst, s)
+			}
+		}
+	}
+	return c, nil
 }
 
 // DelegationResult is the structured outcome of verifying a delegation chain.
@@ -62,6 +104,10 @@ func (r DelegationResult) Verify() bool {
 // When both signatures are valid, a parent that is not in the child's prf, or a
 // delegator (in the child or any token above it) that is not the audience of
 // the token it was delegated from, is returned as an error.
+//
+// Expiry is not checked, and capabilities are compared for this pair only, not
+// for the tokens above the parent. Use VerifyChainFull to check both at every
+// link.
 //
 // childAtt and parentAtt, when non-nil, are the authoritative capability lists
 // to compare; when nil they are taken from the respective token payloads.
@@ -146,6 +192,9 @@ func VerifyToken(token string, pub ed25519.PublicKey) (DelegationClaims, bool, e
 
 func verifyJWT(token string, pub ed25519.PublicKey) (DelegationClaims, bool, error) {
 	var claims DelegationClaims
+	if len(pub) != ed25519.PublicKeySize {
+		return claims, false, fmt.Errorf("attestix: public key must be %d bytes", ed25519.PublicKeySize)
+	}
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return claims, false, fmt.Errorf("attestix: malformed JWT (want 3 parts, got %d)", len(parts))
@@ -154,12 +203,12 @@ func verifyJWT(token string, pub ed25519.PublicKey) (DelegationClaims, bool, err
 	if err != nil {
 		return claims, false, fmt.Errorf("attestix: decode JWT header: %w", err)
 	}
-	var hdr jwtHeader
-	if err := json.Unmarshal(headerBytes, &hdr); err != nil {
+	hdr, err := decodeOrdered(headerBytes)
+	if err != nil {
 		return claims, false, fmt.Errorf("attestix: parse JWT header: %w", err)
 	}
 	// Reject alg:none and anything that is not EdDSA.
-	if hdr.Alg != "EdDSA" {
+	if hdr["alg"] != "EdDSA" {
 		return claims, false, nil
 	}
 
@@ -167,7 +216,7 @@ func verifyJWT(token string, pub ed25519.PublicKey) (DelegationClaims, bool, err
 	if err != nil {
 		return claims, false, fmt.Errorf("attestix: decode JWT payload: %w", err)
 	}
-	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
+	if claims, err = parseClaims(payloadBytes); err != nil {
 		return claims, false, fmt.Errorf("attestix: parse JWT payload: %w", err)
 	}
 
@@ -207,7 +256,7 @@ func verifyChainRec(token string, pub ed25519.PublicKey, now time.Time, seen map
 		seen[claims.Jti] = true
 		defer delete(seen, claims.Jti)
 	}
-	if claims.Exp != 0 && now.Unix() >= claims.Exp {
+	if claims.hasExp && now.Unix() >= claims.Exp {
 		return false, nil // expired
 	}
 	for _, parentTok := range claims.Prf {

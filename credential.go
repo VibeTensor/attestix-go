@@ -78,11 +78,48 @@ func decodeOrdered(raw []byte) (map[string]interface{}, error) {
 	if err := dec.Decode(&trailing); err != io.EOF {
 		return nil, fmt.Errorf("attestix: trailing JSON content")
 	}
+	// After Decode, which limits the nesting depth.
+	if err := rejectRepeatedKeys(json.NewDecoder(strings.NewReader(string(raw)))); err != nil {
+		return nil, err
+	}
 	m, ok := v.(map[string]interface{})
 	if !ok {
-		return nil, fmt.Errorf("attestix: credential must be a JSON object")
+		return nil, fmt.Errorf("attestix: value must be a JSON object")
 	}
 	return m, nil
+}
+
+// rejectRepeatedKeys reads one JSON value and fails when an object repeats a
+// key: parsers disagree on which one wins.
+func rejectRepeatedKeys(dec *json.Decoder) error {
+	dec.UseNumber()
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok {
+		return nil
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		if delim == '{' {
+			key, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			name, _ := key.(string)
+			if seen[name] {
+				return fmt.Errorf("attestix: repeated JSON key %q", name)
+			}
+			seen[name] = true
+		}
+		if err := rejectRepeatedKeys(dec); err != nil {
+			return err
+		}
+	}
+	_, err = dec.Token() // the closing delimiter
+	return err
 }
 
 func verifyCredentialDoc(doc map[string]interface{}, now time.Time, pinned ed25519.PublicKey) (CredentialResult, error) {

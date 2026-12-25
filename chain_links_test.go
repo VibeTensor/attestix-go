@@ -22,6 +22,12 @@ func TestDelegationChainLinks(t *testing.T) {
 			Chain  []string `json:"chain"`
 			Reason *string  `json:"reason"`
 		} `json:"cases"`
+		Malformed []struct {
+			Name   string   `json:"name"`
+			Chain  []string `json:"chain"`
+			Valid  bool     `json:"valid"`
+			Expiry bool     `json:"expiry"`
+		} `json:"malformed"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatal(err)
@@ -53,5 +59,31 @@ func TestDelegationChainLinks(t *testing.T) {
 			ok, err := VerifyChainFull(child, pub, time.Unix(doc.Now, 0))
 			check(t, ok, err, c.Reason)
 		})
+	}
+	for _, c := range doc.Malformed {
+		child, parent := c.Chain[len(c.Chain)-1], c.Chain[len(c.Chain)-2]
+		t.Run("malformed/"+c.Name, func(t *testing.T) {
+			if ok, err := VerifyChainFull(child, pub, time.Unix(doc.Now, 0)); ok != c.Valid {
+				t.Errorf("VerifyChainFull = %v, want %v (err: %v)", ok, c.Valid, err)
+			}
+			// VerifyDelegationChain does not check expiry.
+			if res, err := VerifyDelegationChain(child, parent, nil, nil, pub); res.Verify() != (c.Valid || c.Expiry) {
+				t.Errorf("VerifyDelegationChain = %v (err: %v)", res.Verify(), err)
+			}
+		})
+	}
+}
+
+func TestDelegationKeyLength(t *testing.T) {
+	if _, ok, err := VerifyToken("a.b.c", make([]byte, 31)); ok || err == nil || !strings.Contains(err.Error(), "32 bytes") {
+		t.Fatalf("ok = %v, err = %v", ok, err)
+	}
+}
+
+func TestRepeatedCredentialKeyRejected(t *testing.T) {
+	raw := string(signedTestCredential(t, false, nil, false))
+	repeated := strings.Replace(raw, "{", `{"type":["VerifiableCredential"],`, 1)
+	if _, err := VerifyCredentialAt([]byte(repeated), time.Now()); err == nil || !strings.Contains(err.Error(), "repeated JSON key") {
+		t.Fatalf("err = %v", err)
 	}
 }
