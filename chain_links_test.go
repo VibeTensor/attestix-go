@@ -66,7 +66,7 @@ func TestDelegationChainLinks(t *testing.T) {
 			if ok, err := VerifyChainFull(child, pub, time.Unix(doc.Now, 0)); ok != c.Valid {
 				t.Errorf("VerifyChainFull = %v, want %v (err: %v)", ok, c.Valid, err)
 			}
-			// VerifyDelegationChain does not check expiry.
+			// VerifyDelegationChain checks no time claim (exp or nbf).
 			if res, err := VerifyDelegationChain(child, parent, nil, nil, pub); res.Verify() != (c.Valid || c.Expiry) {
 				t.Errorf("VerifyDelegationChain = %v (err: %v)", res.Verify(), err)
 			}
