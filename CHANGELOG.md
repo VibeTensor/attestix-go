@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.4] - Unreleased
+
+### Verification
+
+- `VerifyDelegationChain`: every token above the parent, up to the root, must
+  narrow the capabilities of its child. Before, only the given pair was
+  compared. It still checks no time claim; use `VerifyChainFull` for that.
+- `VerifyChainFull`: reject a token whose `nbf` is later than `now`. No clock
+  skew is allowed, as in the Python service.
+
 ## [0.4.3] - 2026-12-27
 
 ### Verification

@@ -82,7 +82,8 @@ type DelegationResult struct {
 	ParentSignatureValid bool
 	// ChildSignatureValid is the EdDSA signature verdict for the child token.
 	ChildSignatureValid bool
-	// AttenuationIsSubset is true when the child att is a subset of parent att.
+	// AttenuationIsSubset is true when the child att is a subset of parent att
+	// and, above the parent, every token's att is a subset of its parent's.
 	AttenuationIsSubset bool
 }
 
@@ -98,16 +99,16 @@ func (r DelegationResult) Verify() bool {
 // alg=EdDSA is accepted; alg:none is rejected.
 //
 // Both tokens are verified against pub (in Attestix every token in a chain is
-// signed by the single server key). The child att MUST be a subset of the
-// parent att or the chain is rejected for privilege escalation.
+// signed by the single server key). At every link up to the root the child att
+// MUST be a subset of its parent's att, or the chain is rejected for privilege
+// escalation.
 //
 // When both signatures are valid, a parent that is not in the child's prf, or a
 // delegator (in the child or any token above it) that is not the audience of
 // the token it was delegated from, is returned as an error.
 //
-// Expiry is not checked, and capabilities are compared for this pair only, not
-// for the tokens above the parent. Use VerifyChainFull to check both at every
-// link.
+// No time claim is checked: neither exp nor nbf, for any token. Use
+// VerifyChainFull, which checks both at every link.
 //
 // childAtt and parentAtt, when non-nil, are the authoritative capability lists
 // to compare; when nil they are taken from the respective token payloads.
@@ -130,13 +131,16 @@ func verifyDelegationChainAt(childToken, parentToken string, childAtt, parentAtt
 	}
 	res.ParentSignatureValid = parentSigOK
 
+	ancestorsNarrow := true
 	if childSigOK && parentSigOK {
 		if !slices.Contains(childClaims.Prf, parentToken) {
 			return res, errNotInProofChain
 		}
-		if err := checkLinks(childClaims, pub); err != nil {
+		narrows, err := checkLinks(childClaims, pub)
+		if err != nil {
 			return res, err
 		}
+		ancestorsNarrow = narrows
 	}
 
 	if childAtt == nil {
@@ -145,7 +149,7 @@ func verifyDelegationChainAt(childToken, parentToken string, childAtt, parentAtt
 	if parentAtt == nil {
 		parentAtt = parentClaims.Att
 	}
-	res.AttenuationIsSubset = isSubset(childAtt, parentAtt)
+	res.AttenuationIsSubset = isSubset(childAtt, parentAtt) && ancestorsNarrow
 
 	return res, nil
 }
@@ -163,24 +167,28 @@ func checkLink(child, parent DelegationClaims) error {
 	return nil
 }
 
-// checkLinks applies checkLink to every token embedded above child.
-func checkLinks(child DelegationClaims, pub ed25519.PublicKey) error {
+// checkLinks applies checkLink to every token embedded above child. It reports
+// whether every one of those links also narrows the capabilities.
+func checkLinks(child DelegationClaims, pub ed25519.PublicKey) (bool, error) {
+	narrows := true
 	for _, tok := range child.Prf {
 		parent, sigOK, err := verifyJWT(tok, pub)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if !sigOK {
-			return errors.New("attestix: broken chain: invalid parent signature")
+			return false, errors.New("attestix: broken chain: invalid parent signature")
 		}
 		if err := checkLink(child, parent); err != nil {
-			return err
+			return false, err
 		}
-		if err := checkLinks(parent, pub); err != nil {
-			return err
+		above, err := checkLinks(parent, pub)
+		if err != nil {
+			return false, err
 		}
+		narrows = narrows && above && isSubset(child.Att, parent.Att)
 	}
-	return nil
+	return narrows, nil
 }
 
 // VerifyToken verifies a single UCAN JWT signature against pub, returning the
@@ -232,7 +240,8 @@ func verifyJWT(token string, pub ed25519.PublicKey) (DelegationClaims, bool, err
 
 // VerifyChainFull recursively verifies a UCAN token and its entire prf ancestor
 // chain against pub: every token's EdDSA signature must verify, none may be
-// expired (exp claim, compared against now), and the chain must contain no
+// expired (exp claim, compared against now) or not yet valid (nbf later than
+// now, no clock skew, as in the Python service), and the chain must contain no
 // cycles (a repeated jti). Capability attenuation is asserted at each link:
 // each token's att must be a subset of every parent it references in prf, and
 // its delegator must be that parent's audience (otherwise an error is returned).
@@ -258,6 +267,9 @@ func verifyChainRec(token string, pub ed25519.PublicKey, now time.Time, seen map
 	}
 	if claims.hasExp && now.Unix() >= claims.Exp {
 		return false, nil // expired
+	}
+	if claims.Nbf > now.Unix() {
+		return false, nil // not yet valid
 	}
 	for _, parentTok := range claims.Prf {
 		parentClaims, parentSigOK, err := verifyJWT(parentTok, pub)

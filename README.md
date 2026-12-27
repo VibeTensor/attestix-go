@@ -82,13 +82,13 @@ Always handle the returned error before using the result. `Verify()` requires
 | API | Checks performed |
 |---|---|
 | `VerifyToken(token, pub)` | Compact JWT parsing, `alg=EdDSA`, and signature against the caller's key; returns claims. No expiry or ancestry check. |
-| `VerifyDelegationChain(child, parent, childAtt, parentAtt, pub)` | Both signatures, child-capability subset, the parent's presence in the child's `prf`, and `delegator` = parent `aud` at every link. A broken link is returned as an error. Non-nil capability arguments override token claims. No expiry check, and no capability check above this pair: use `VerifyChainFull` for both. |
-| `VerifyChainFull(token, pub, now)` | Signatures through `prf`, `exp` expiry when present, repeated-`jti` cycle detection, attenuation, and `delegator` = parent `aud` at each ancestor. |
+| `VerifyDelegationChain(child, parent, childAtt, parentAtt, pub)` | Both signatures, child-capability subset, the parent's presence in the child's `prf`, and `delegator` = parent `aud` at every link. A broken link is returned as an error. Non-nil capability arguments override token claims for the pair; above the parent every link must narrow the capabilities too. No time check (`exp` or `nbf`) for any token: use `VerifyChainFull` when time matters. |
+| `VerifyChainFull(token, pub, now)` | Signatures through `prf`, `exp` expiry when present, `nbf` (a token whose `nbf` is later than `now` is rejected, no clock skew, as in the Python service), repeated-`jti` cycle detection, attenuation, and `delegator` = parent `aud` at each ancestor. |
 
 Delegation APIs require a trusted 32-byte Ed25519 key supplied by the caller;
 any other length is an error. A token that repeats a JSON key or has a claim of
 the wrong type is an error too. Fractional times are accepted.
-`VerifyChainFull` does not enforce `nbf`, `iat`, audience policy, or live
+`VerifyChainFull` does not enforce `iat`, audience policy, or live
 revocation. Apply those application policies separately; a valid signature is
 not a complete authorization decision.
 
