@@ -71,6 +71,9 @@ Always handle the returned error before using the result. `Verify()` requires
 - Absent `expirationDate` means no expiry. A present empty, non-string, or
   unparseable date returns an error and does not pass the expiry check.
   A valid date requires `now < expirationDate`.
+- `issuanceDate` and `validFrom`, where present, must be no more than 60 s
+  (`ClockToleranceSeconds`) after `now`; otherwise `NotBefore` is false. An
+  absent date is not a failure; a malformed one returns an error, as above.
 - Offline revocation reads the embedded boolean `credentialStatus.revoked`.
   Missing status does not establish current revocation state. Consult the
   issuer's trusted status source when current revocation matters.
@@ -83,7 +86,7 @@ Always handle the returned error before using the result. `Verify()` requires
 |---|---|
 | `VerifyToken(token, pub)` | Compact JWT parsing, `alg=EdDSA`, and signature against the caller's key; returns claims. No expiry or ancestry check. |
 | `VerifyDelegationChain(child, parent, childAtt, parentAtt, pub)` | Both signatures, child-capability subset, the parent's presence in the child's `prf`, and `delegator` = parent `aud` at every link. A broken link is returned as an error. Non-nil capability arguments override token claims for the pair; above the parent every link must narrow the capabilities too. No time check (`exp` or `nbf`) for any token: use `VerifyChainFull` when time matters. |
-| `VerifyChainFull(token, pub, now)` | Signatures through `prf`, `exp` expiry when present, `nbf` (a token whose `nbf` is later than `now` is rejected, no clock skew, as in the Python service), repeated-`jti` cycle detection, attenuation, and `delegator` = parent `aud` at each ancestor. |
+| `VerifyChainFull(token, pub, now)` | Signatures through `prf`, `exp` expiry when present, `nbf` (a token whose `nbf` is more than 60 s, `ClockToleranceSeconds`, later than `now` is rejected), repeated-`jti` cycle detection, attenuation, and `delegator` = parent `aud` at each ancestor. |
 
 Delegation APIs require a trusted 32-byte Ed25519 key supplied by the caller;
 any other length is an error. A token that repeats a JSON key or has a claim of

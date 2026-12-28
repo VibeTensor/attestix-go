@@ -26,6 +26,9 @@ type CredentialResult struct {
 	// NotExpired is true when there is no expirationDate, or the verification
 	// time precedes it.
 	NotExpired bool
+	// NotBefore is true when issuanceDate and validFrom, where present, are no
+	// more than ClockToleranceSeconds after the verification time.
+	NotBefore bool
 	// NotRevoked is true unless credentialStatus.revoked is truthy.
 	NotRevoked bool
 	// StructureValid is true when the VC has the required shape (proof with a
@@ -33,10 +36,10 @@ type CredentialResult struct {
 	StructureValid bool
 }
 
-// Verify reports the overall verdict: signature valid AND not expired AND not
-// revoked (structure must also be valid).
+// Verify reports the overall verdict: signature valid AND not expired AND
+// already valid AND not revoked (structure must also be valid).
 func (r CredentialResult) Verify() bool {
-	return r.StructureValid && r.SignatureValid && r.NotExpired && r.NotRevoked
+	return r.StructureValid && r.SignatureValid && r.NotExpired && r.NotBefore && r.NotRevoked
 }
 
 // VerifyCredential verifies a W3C Verifiable Credential supplied as raw JSON
@@ -128,7 +131,7 @@ func rejectRepeatedKeys(dec *json.Decoder, depth int) error {
 }
 
 func verifyCredentialDoc(doc map[string]interface{}, now time.Time, pinned ed25519.PublicKey) (CredentialResult, error) {
-	res := CredentialResult{NotExpired: true, NotRevoked: true}
+	res := CredentialResult{NotExpired: true, NotBefore: true, NotRevoked: true}
 
 	proof, ok := doc["proof"].(map[string]interface{})
 	if !ok {
@@ -187,6 +190,27 @@ func verifyCredentialDoc(doc map[string]interface{}, now time.Time, pinned ed255
 			return res, fmt.Errorf("attestix: parse expirationDate: %w", err)
 		}
 		res.NotExpired = now.Before(exp)
+	}
+
+	// Not before: issuanceDate and validFrom <= now + ClockToleranceSeconds.
+	for _, field := range []string{"issuanceDate", "validFrom"} {
+		raw, present := doc[field]
+		if !present {
+			continue
+		}
+		str, ok := raw.(string)
+		if !ok || str == "" {
+			res.NotBefore = false
+			return res, fmt.Errorf("attestix: invalid %s", field)
+		}
+		from, err := parseTime(str)
+		if err != nil {
+			res.NotBefore = false
+			return res, fmt.Errorf("attestix: parse %s: %w", field, err)
+		}
+		if from.After(now.Add(ClockToleranceSeconds * time.Second)) {
+			res.NotBefore = false
+		}
 	}
 
 	// Revocation: credentialStatus.revoked truthy => revoked.

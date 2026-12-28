@@ -238,10 +238,16 @@ func verifyJWT(token string, pub ed25519.PublicKey) (DelegationClaims, bool, err
 	return claims, ok, nil
 }
 
+// ClockToleranceSeconds is how far a not-before time (a token's nbf, a
+// credential's issuanceDate or validFrom) may be ahead of the verifier clock
+// and still be accepted, so small clock drift between issuer and verifier does
+// not reject fresh evidence. Expiry has no tolerance.
+const ClockToleranceSeconds = 60
+
 // VerifyChainFull recursively verifies a UCAN token and its entire prf ancestor
 // chain against pub: every token's EdDSA signature must verify, none may be
-// expired (exp claim, compared against now) or not yet valid (nbf later than
-// now, no clock skew, as in the Python service), and the chain must contain no
+// expired (exp claim, compared against now) or not yet valid (nbf more than
+// ClockToleranceSeconds later than now), and the chain must contain no
 // cycles (a repeated jti). Capability attenuation is asserted at each link:
 // each token's att must be a subset of every parent it references in prf, and
 // its delegator must be that parent's audience (otherwise an error is returned).
@@ -268,7 +274,7 @@ func verifyChainRec(token string, pub ed25519.PublicKey, now time.Time, seen map
 	if claims.hasExp && now.Unix() >= claims.Exp {
 		return false, nil // expired
 	}
-	if claims.Nbf > now.Unix() {
+	if claims.Nbf > now.Unix()+ClockToleranceSeconds {
 		return false, nil // not yet valid
 	}
 	for _, parentTok := range claims.Prf {

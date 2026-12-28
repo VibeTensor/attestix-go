@@ -7,8 +7,13 @@
 - `VerifyDelegationChain`: every token above the parent, up to the root, must
   narrow the capabilities of its child. Before, only the given pair was
   compared. It still checks no time claim; use `VerifyChainFull` for that.
-- `VerifyChainFull`: reject a token whose `nbf` is later than `now`. No clock
-  skew is allowed, as in the Python service.
+- `VerifyChainFull`: reject a token whose `nbf` is more than 60 s
+  (`ClockToleranceSeconds`) later than `now`. The same tolerance is used by
+  every not-before check; `exp` has none.
+- Credentials: reject an `issuanceDate` or `validFrom` more than 60 s later
+  than the verification time. `CredentialResult` gains `NotBefore`, and
+  `Verify()` requires it. A malformed date is an error, as for
+  `expirationDate`.
 
 ## [0.4.3] - 2026-12-27
 
