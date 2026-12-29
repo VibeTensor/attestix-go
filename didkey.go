@@ -40,7 +40,8 @@ func DidKeyMultibase(did string) (string, error) {
 }
 
 // DecodeMultibaseKey decodes a "z..." base58btc multibase string carrying the
-// 0xed01 multicodec prefix into the raw 32-byte Ed25519 public key.
+// 0xed01 multicodec prefix into the raw 32-byte Ed25519 public key. It refuses
+// small-order and non-canonical keys.
 func DecodeMultibaseKey(mb string) (ed25519.PublicKey, error) {
 	if !strings.HasPrefix(mb, "z") {
 		return nil, fmt.Errorf("attestix: multibase must start with 'z': %q", mb)
@@ -55,7 +56,11 @@ func DecodeMultibaseKey(mb string) (ed25519.PublicKey, error) {
 	if decoded[0] != ed25519MulticodecPrefix[0] || decoded[1] != ed25519MulticodecPrefix[1] {
 		return nil, fmt.Errorf("attestix: bad multicodec prefix %02x%02x, want ed01", decoded[0], decoded[1])
 	}
-	return ed25519.PublicKey(decoded[len(ed25519MulticodecPrefix):]), nil
+	key := decoded[len(ed25519MulticodecPrefix):]
+	if err := ed25519PointProblem(key); err != nil {
+		return nil, fmt.Errorf("attestix: refused did:key: %w", err)
+	}
+	return ed25519.PublicKey(key), nil
 }
 
 // EncodeDidKey is the inverse of DecodeDidKey: it renders a raw Ed25519 public

@@ -175,7 +175,7 @@ func verifyCredentialDoc(doc map[string]interface{}, now time.Time, pinned ed255
 	if len(pub) != ed25519.PublicKeySize {
 		return res, fmt.Errorf("attestix: issuer key must be 32 bytes")
 	}
-	res.SignatureValid = ed25519.Verify(pub, canon, sig)
+	res.SignatureValid = verifyEd25519(pub, canon, sig)
 
 	// Expiry: now < expirationDate.
 	if rawExpiry, present := doc["expirationDate"]; present {
