@@ -234,7 +234,7 @@ func verifyJWT(token string, pub ed25519.PublicKey) (DelegationClaims, bool, err
 	}
 
 	signingInput := []byte(parts[0] + "." + parts[1])
-	ok := ed25519.Verify(pub, signingInput, sig)
+	ok := verifyEd25519(pub, signingInput, sig)
 	return claims, ok, nil
 }
 

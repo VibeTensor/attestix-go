@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.5] - Unreleased
+
+### Security
+
+- Ed25519 verification now follows the strict policy shared by all Attestix SDKs, and `DecodeDidKey` refuses small-order and non-canonical keys.
+
 ## [0.4.4] - 2026-12-28
 
 ### Verification
